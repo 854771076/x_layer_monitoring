@@ -1,0 +1,9 @@
+# 项目依赖库
+flask==2.3.2
+web3==6.11.0
+sqlalchemy==2.0.19
+pandas==2.0.3
+matplotlib==3.7.2
+requests==2.31.0
+socketIO-client==0.7.2
+python-dotenv==1.0.0

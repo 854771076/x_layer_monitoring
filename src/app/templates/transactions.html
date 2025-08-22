@@ -1,0 +1,459 @@
+{% extends 'base.html' %}
+
+{% block content %}
+    <div class="row mb-4">
+        <div class="col-lg-12">
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="card-title">交易筛选</h5>
+                </div>
+                <div class="card-body">
+                    <form id="transactionFilterForm" class="row g-3">
+                        <div class="col-md-3">
+                            <label for="addressFilter" class="form-label">地址</label>
+                            <select id="addressFilter" class="form-select">
+                                <option value="">所有地址</option>
+                                <!-- 地址选项将通过JavaScript动态加载 -->
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label for="tokenFilter" class="form-label">代币</label>
+                            <select id="tokenFilter" class="form-select">
+                                <option value="">所有代币</option>
+                                <!-- 代币选项将通过JavaScript动态加载 -->
+                            </select>
+                        </div>
+                        
+                        <div class="col-md-3">
+                            <label for="timeRangeFilter" class="form-label">时间范围</label>
+                            <select id="timeRangeFilter" class="form-select">
+                                <option value="24h">24小时</option>
+                                <option value="7d">7天</option>
+                                <option value="30d">30天</option>
+                                <option value="all">全部</option>
+                            </select>
+                        </div>
+                        <div class="col-md-12 text-right">
+                            <button type="submit" class="btn btn-primary">筛选</button>
+                            <button type="button" id="resetFilter" class="btn btn-secondary ms-2">重置</button>
+                            <button type="button" id="exportData" class="btn btn-success ms-2">导出数据</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row">
+        <div class="col-lg-12">
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="card-title">交易列表</h5>
+                </div>
+                <div class="card-body">
+                    <div class="table-responsive">
+                        <table class="table table-striped transaction-table">
+                            <thead>
+                                <tr>
+                                    <th>交易哈希</th>
+                                    <th>时间</th>
+                                    <th>地址</th>
+                                    <th>交易类型</th>
+                                    <th>代币信息</th>
+                                    <th>卖出数量</th>
+                                    <th>买入数量</th>
+                                    <th>卖出合约</th>
+                                    <th>买入合约</th>
+                                </tr>
+                            </thead>
+                            <tbody id="transactionTableBody">
+                                <!-- 交易列表将通过JavaScript动态加载 -->
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="mt-3 d-flex justify-content-between align-items-center">
+                        <div id="paginationInfo" class="text-muted"></div>
+                        <nav aria-label="Page navigation">
+                            <ul class="pagination" id="paginationControls">
+                                <!-- 分页控件将通过JavaScript动态加载 -->
+                            </ul>
+                        </nav>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+{% endblock %}
+
+{% block scripts %}
+    <script>
+        $(document).ready(function() {
+            // 当前页码
+            var currentPage = 1;
+            // 每页记录数
+            var pageSize = 20;
+
+            // 加载地址选项
+            loadAddressOptions();
+
+            // 加载代币选项
+            loadTokenOptions();
+
+            // 加载交易数据
+            loadTransactions();
+
+            // 筛选表单提交
+            $('#transactionFilterForm').submit(function(e) {
+                e.preventDefault();
+                currentPage = 1;
+                loadTransactions();
+            });
+
+            // 重置筛选
+            $('#resetFilter').click(function() {
+                $('#addressFilter').val('');
+                $('#tokenFilter').val('');
+                $('#typeFilter').val('');
+                $('#timeRangeFilter').val('24h');
+                currentPage = 1;
+                loadTransactions();
+            });
+
+            // 导出数据
+            $('#exportData').click(function() {
+                exportTransactions();
+            });
+
+            function loadAddressOptions() {
+                $.getJSON('/api/addresses', function(data) {
+                    if (data.success) {
+                        var addressFilter = $('#addressFilter');
+
+                        data.data.forEach(function(address) {
+                            var option = $('<option></option>');
+                            option.val(address.address);
+                            option.text(address.address + (address.label ? ' (' + address.label + ')' : ''));
+                            addressFilter.append(option);
+                        });
+                    }
+                });
+            }
+
+            function loadTokenOptions() {
+                $.getJSON('/api/tokens', function(data) {
+                    if (data.success) {
+                        var tokenFilter = $('#tokenFilter');
+
+                        data.data.forEach(function(token) {
+                            var option = $('<option></option>');
+                            option.val(token.address);
+                            option.text(token.symbol + ' (' + token.address + ')');
+                            tokenFilter.append(option);
+                        });
+                    }
+                });
+            }
+
+            // 存储地址的总兑换和获取数量
+            var addressStats = {};
+
+            function loadTransactions() {
+                // 获取筛选条件
+                var address = $('#addressFilter').val();
+                var tokenAddress = $('#tokenFilter').val();
+                var isBuy = $('#typeFilter').val();
+                var timeRange = $('#timeRangeFilter').val();
+
+                // 构建API请求URL
+                var url = '/api/transactions?limit=' + pageSize + '&offset=' + ((currentPage - 1) * pageSize);
+                if (address) url += '&address=' + address;
+                if (tokenAddress) url += '&token_address=' + tokenAddress;
+                if (isBuy !== '') url += '&is_buy=' + isBuy;
+                if (timeRange) url += '&time_range=' + timeRange;
+
+                // 加载交易数据
+                $.getJSON(url, function(data) {
+                    if (data.success) {
+                        var transactionTableBody = $('#transactionTableBody');
+                        transactionTableBody.empty();
+                        addressStats = {}; // 重置统计
+
+                        data.data.forEach(function(tx) {
+                            var row = $('<tr></tr>');
+
+                            // 交易哈希（截断显示）
+                            var hashCell = $('<td></td>');
+                            var shortHash = tx.tx_hash.substring(0, 10) + '...' + tx.tx_hash.substring(tx.tx_hash.length - 10);
+                            hashCell.text(shortHash);
+                            row.append(hashCell);
+
+                            // 时间
+                            var timeCell = $('<td></td>');
+                            timeCell.text(tx.timestamp_str);
+                            row.append(timeCell);
+
+                            // 地址（截断显示）
+                            var addressCell = $('<td></td>');
+                            var shortAddress = tx.from_address.substring(0, 6) + '...' + tx.from_address.substring(tx.from_address.length - 4);
+                            addressCell.text(shortAddress);
+                            row.append(addressCell);
+
+                            // 交易类型
+                            var typeCell = $('<td></td>');
+                            var erc20Transfers = tx.erc20_transfers || [];
+                            var tokenInfoCell = $('<td></td>');
+                            // 创建卖出和买入数量单元格
+                            var sellAmountCell = $('<td></td>');
+                            var buyAmountCell = $('<td></td>');
+                            // 创建卖出和买入合约地址单元格
+                            var sellContractCell = $('<td></td>');
+                            var buyContractCell = $('<td></td>');
+
+                            // 初始化买入和卖出数量为0
+                            var sellAmount = 0;
+                            var buyAmount = 0;
+
+                            if (erc20Transfers.length === 1) {
+                                // 单纯转账
+                                typeCell.text('转账');
+                                typeCell.addClass('text-primary');
+                                tokenInfoCell.text(erc20Transfers[0].symbol);
+                                // 安全计算代币数量
+                                var tokenAmount = parseFloat(erc20Transfers[0].token_amount);
+                                var decimals = parseInt(erc20Transfers[0].token_decimals) || 18;
+                                if (!isNaN(tokenAmount) && decimals >= 0) {
+                                    sellAmount = 0;
+                                    buyAmount = 0; // 转账时买入和卖出数量相同
+                                    // 限制小数位数为8位
+                                    sellAmountCell.text(sellAmount.toFixed(8).replace(/\.0{0,8}$/, '').toLocaleString());
+                                    buyAmountCell.text(buyAmount.toFixed(8).replace(/\.0{0,8}$/, '').toLocaleString());
+
+                                    // 更新地址统计
+                                    var fromAddress = tx.from_address;
+                                    if (!addressStats[fromAddress]) {
+                                        addressStats[fromAddress] = { totalSell: 0, totalBuy: 0 };
+                                    }
+
+                        
+                                } else {
+                                    sellAmountCell.text('0');
+                                    buyAmountCell.text('0');
+                                }
+
+                                // 显示合约地址 (转账时卖出和买入合约相同)
+                                var contractAddress = erc20Transfers[0].token_address || '';
+                                var shortContract = contractAddress ? contractAddress.substring(0, 6) + '...' + contractAddress.substring(contractAddress.length - 4) : 'N/A';
+                                sellContractCell.text(shortContract);
+                                buyContractCell.text(shortContract);
+                            } else if (erc20Transfers.length > 1) {
+                                // 兑换交易
+                                typeCell.text('兑换');
+                                typeCell.addClass('text-success');
+                                var sellToken = erc20Transfers[0];
+                                var buyToken = erc20Transfers[erc20Transfers.length - 1];
+                                tokenInfoCell.text(sellToken.symbol + ' → ' + buyToken.symbol);
+                                // 安全计算卖出代币数量
+                                var sellTokenAmount = 0;
+                                for (var i = 0; i < erc20Transfers.length; i++) {
+                                    var token = erc20Transfers[i];
+                                    if (token.token_from_address.toLowerCase() === tx.from_address.toLowerCase()) {
+                                        sellTokenAmount += parseFloat(token.token_amount);
+                                    }
+                                }
+                                var sellDecimals = parseInt(sellToken.token_decimals) || 18;
+                                if (!isNaN(sellTokenAmount) && sellDecimals >= 0) {
+                                    sellAmount = sellTokenAmount / Math.pow(10, sellDecimals);
+                                    // 限制小数位数为8位
+                                    sellAmountCell.text(sellAmount.toFixed(8).replace(/\.0{0,8}$/, '').toLocaleString());
+                                } else {
+                                    sellAmountCell.text('0');
+                                }
+
+                                // 安全计算买入代币数量
+                                var buyTokenAmount = parseFloat(buyToken.token_amount);
+                                var buyDecimals = parseInt(buyToken.token_decimals) || 18;
+                                if (!isNaN(buyTokenAmount) && buyDecimals >= 0) {
+                                    buyAmount = buyTokenAmount / Math.pow(10, buyDecimals);
+                                    // 限制小数位数为8位
+                                    buyAmountCell.text(buyAmount.toFixed(8).replace(/\.0{0,8}$/, '').toLocaleString());
+                                } else {
+                                    buyAmountCell.text('0');
+                                }
+
+                                // 更新地址统计
+                                var fromAddress = tx.from_address;
+                                if (!addressStats[fromAddress]) {
+                                    addressStats[fromAddress] = { totalSell: 0, totalBuy: 0 };
+                                }
+                                addressStats[fromAddress].totalSell += sellAmount;
+                                addressStats[fromAddress].totalBuy += buyAmount;
+
+                                // 显示合约地址 (使用erc20Transfers[0]作为卖出合约，erc20Transfers[-1]作为买入合约)
+                                var sellContract = sellToken.token_address || '';
+                                var shortSellContract = sellContract ? sellToken.symbol + '(' + sellContract.substring(0, 6) + '...' + sellContract.substring(sellContract.length - 4) + ')' : 'N/A';
+                                sellContractCell.text(shortSellContract);
+
+                                var buyContract = buyToken.token_address || '';
+                                var shortBuyContract = buyContract ? buyToken.symbol + '(' + buyContract.substring(0, 6) + '...' + buyContract.substring(buyContract.length - 4) + ')' : 'N/A';
+                                // https://web3.okx.com/zh-hans/explorer/x-layer/address/xxx
+                                var buyContractLink = 'https://web3.okx.com/zh-hans/explorer/x-layer/address/' + buyContract;
+                                buyContractCell.html('<a href="' + buyContractLink + '" target="_blank">' + shortBuyContract + '</a>');
+
+                                // https://web3.okx.com/zh-hans/explorer/x-layer/address/xxx
+                                var sellContractLink = 'https://web3.okx.com/zh-hans/explorer/x-layer/address/' + sellContract;
+                                sellContractCell.html('<a href="' + sellContractLink + '" target="_blank">' + shortSellContract + '</a>');
+                            } else {
+                                // 未知类型
+                                typeCell.text('未知');
+                                typeCell.addClass('text-danger');
+                                tokenInfoCell.text('N/A');
+                                sellAmountCell.text('0');
+                                buyAmountCell.text('0');
+                                sellContractCell.text('N/A');
+                                buyContractCell.text('N/A');
+                            }
+
+                            row.append(typeCell);
+                            row.append(tokenInfoCell);
+                            row.append(sellAmountCell);
+                            row.append(buyAmountCell);
+                            row.append(sellContractCell);
+                            row.append(buyContractCell);
+
+                            transactionTableBody.append(row);
+                        });
+
+                        // 更新地址统计显示
+                        updateAddressStats();
+
+                        // 更新分页信息
+                        updatePagination(data.total);
+                    }
+                });
+            }
+
+            // 更新地址统计显示
+            function updateAddressStats() {
+                // 检查是否已有统计区域，如果没有则创建
+                if ($('#addressStatsContainer').length === 0) {
+                    var statsContainer = $('<div class="row mt-4"></div>');
+                    statsContainer.attr('id', 'addressStatsContainer');
+                    var statsCard = $('<div class="col-lg-12"><div class="card"><div class="card-header"><h5 class="card-title">地址交易统计</h5></div><div class="card-body"><div class="table-responsive"><table class="table table-striped"><thead><tr><th>地址</th><th>总卖出数量</th><th>总买入数量</th></tr></thead><tbody id="addressStatsTable"></tbody></table></div></div></div></div>');
+                    statsContainer.append(statsCard);
+                    $('.transaction-table').closest('.card').after(statsContainer);
+                }
+
+                var statsTable = $('#addressStatsTable');
+                statsTable.empty();
+
+                // 遍历统计数据并添加到表格
+                for (var address in addressStats) {
+                    if (addressStats.hasOwnProperty(address)) {
+                        var stats = addressStats[address];
+                        var row = $('<tr></tr>');
+
+                        // 地址（截断显示）
+                        var addressCell = $('<td></td>');
+                        var shortAddress = address.substring(0, 6) + '...' + address.substring(address.length - 4);
+                        addressCell.text(shortAddress);
+                        row.append(addressCell);
+
+                        // 总卖出数量
+                        var sellCell = $('<td></td>');
+                        sellCell.text(stats.totalSell.toFixed(8).replace(/\.0{0,8}$/, '').toLocaleString());
+                        row.append(sellCell);
+
+                        // 总买入数量
+                        var buyCell = $('<td></td>');
+                        buyCell.text(stats.totalBuy.toFixed(8).replace(/\.0{0,8}$/, '').toLocaleString());
+                        row.append(buyCell);
+
+                        statsTable.append(row);
+                    }
+                }
+            }
+
+            function updatePagination(totalItems) {
+                var totalPages = Math.ceil(totalItems / pageSize);
+                var paginationControls = $('#paginationControls');
+                var paginationInfo = $('#paginationInfo');
+
+                // 更新分页信息文本
+                var startItem = (currentPage - 1) * pageSize + 1;
+                var endItem = Math.min(currentPage * pageSize, totalItems);
+                paginationInfo.text('显示 ' + startItem + ' 到 ' + endItem + ' 条，共 ' + totalItems + ' 条');
+
+                // 清空现有分页控件
+                paginationControls.empty();
+
+                // 添加上一页按钮
+                var prevButton = $('<li class="page-item"></li>');
+                var prevLink = $('<a class="page-link" href="#">&laquo;</a>');
+                if (currentPage <= 1) {
+                    prevButton.addClass('disabled');
+                } else {
+                    prevLink.click(function(e) {
+                        e.preventDefault();
+                        currentPage--;
+                        loadTransactions();
+                    });
+                }
+                prevButton.append(prevLink);
+                paginationControls.append(prevButton);
+
+                // 添加页码按钮
+                var startPage = Math.max(1, currentPage - 2);
+                var endPage = Math.min(totalPages, startPage + 4);
+
+                for (var i = startPage; i <= endPage; i++) {
+                    var pageButton = $('<li class="page-item"></li>');
+                    var pageLink = $('<a class="page-link" href="#">' + i + '</a>');
+                    if (i === currentPage) {
+                        pageButton.addClass('active');
+                    } else {
+                        pageLink.click(function(e) {
+                            e.preventDefault();
+                            currentPage = parseInt($(this).text());
+                            loadTransactions();
+                        });
+                    }
+                    pageButton.append(pageLink);
+                    paginationControls.append(pageButton);
+                }
+
+                // 添加下一页按钮
+                var nextButton = $('<li class="page-item"></li>');
+                var nextLink = $('<a class="page-link" href="#">&raquo;</a>');
+                if (currentPage >= totalPages) {
+                    nextButton.addClass('disabled');
+                } else {
+                    nextLink.click(function(e) {
+                        e.preventDefault();
+                        currentPage++;
+                        loadTransactions();
+                    });
+                }
+                nextButton.append(nextLink);
+                paginationControls.append(nextButton);
+            }
+
+            function exportTransactions() {
+                // 获取筛选条件
+                var address = $('#addressFilter').val();
+                var tokenAddress = $('#tokenFilter').val();
+                var isBuy = $('#typeFilter').val();
+                var timeRange = $('#timeRangeFilter').val();
+
+                // 构建导出URL
+                var url = '/api/transactions?export=true&limit=10000';
+                if (address) url += '&address=' + address;
+                if (tokenAddress) url += '&token_address=' + tokenAddress;
+                if (isBuy !== '') url += '&is_buy=' + isBuy;
+                if (timeRange) url += '&time_range=' + timeRange;
+
+                // 下载文件
+                window.open(url, '_blank');
+            }
+        });
+    </script>
+{% endblock %}

@@ -1,0 +1,43 @@
+# Python相关
+__pycache__/
+*.py[cod]
+*$py.class
+
+# 数据库文件
+/data/
+*.db
+*.sqlite
+
+# 配置文件
+/config/custom-conf.yml
+.env
+
+# 日志文件
+/logs/
+*.log
+
+# 备份文件
+/backups/
+
+# 依赖库
+/venv/
+/env/
+/node_modules/
+
+# IDE相关
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# 编译产物
+/dist/
+/build/
+
+# 其他
+.DS_Store
+Thumbs.db
+
+# 文档编译产物
+/doc/_build/
+src/test.py
